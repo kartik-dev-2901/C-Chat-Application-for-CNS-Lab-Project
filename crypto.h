@@ -3,13 +3,11 @@
 
 #include <string>
 
-// Toy XOR encryption/decryption
-inline std::string xorCipher(const std::string &data, const std::string &key) {
-    std::string result = data;
-    for (size_t i = 0; i < data.size(); i++) {
-        result[i] ^= key[i % key.size()];
-    }
-    return result;
-}
+// Encrypts plaintext using AES-128-CBC with a key derived from `keyString`.
+// Returns Base64-encoded ciphertext so it can be safely sent as text.
+std::string encryptMessage(const std::string &plaintext, const std::string &keyString);
+
+// Takes Base64-encoded ciphertext, decrypts using AES-128-CBC and returns plaintext.
+std::string decryptMessage(const std::string &cipherBase64, const std::string &keyString);
 
 #endif

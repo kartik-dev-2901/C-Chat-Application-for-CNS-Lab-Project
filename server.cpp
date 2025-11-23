@@ -39,6 +39,7 @@ void handleClient(int client_socket) {
         close(client_socket);
         return;
     }
+
     username = std::string(buffer, bytes_received);
 
     // Send handshake acknowledgment
@@ -51,23 +52,71 @@ void handleClient(int client_socket) {
 
     std::cout << username << " joined the chat.\n";
 
+    // Notify all other users
+    std::string joinMsg = "[System] " + username + " joined the chat.";
+    broadcastMessage(joinMsg, client_socket);
+
+    // Greet this user
+    sendToClient(client_socket, "[System] You are now online.\n");
+
     // Main loop
     while (true) {
         memset(buffer, 0, BUFFER_SIZE);
         int bytes_received = recv(client_socket, buffer, BUFFER_SIZE, 0);
+
         if (bytes_received <= 0) {
-            std::lock_guard<std::mutex> lock(clients_mutex);
-            clients.erase(std::remove_if(clients.begin(), clients.end(),
-                                         [&](const Client &c){ return c.socket == client_socket; }),
-                                         clients.end());
+            {
+                std::lock_guard<std::mutex> lock(clients_mutex);
+                clients.erase(std::remove_if(clients.begin(), clients.end(),
+                    [&](const Client &c){ return c.socket == client_socket; }),
+                    clients.end());
+            }
+
             close(client_socket);
             std::cout << username << " disconnected.\n";
+
+            std::string leaveMsg = "[System] " + username + " left the chat.";
+            broadcastMessage(leaveMsg, client_socket);
             break;
         }
 
         std::string message(buffer, bytes_received);
 
-        // Private message format: /pm <user> <encrypted>
+        // -------------------------
+        // TYPING NOTIFICATION
+        // -------------------------
+        if (message == "/typing_all") {
+            broadcastMessage("[Typing] " + username + " is typing...", client_socket);
+            continue;
+        }
+
+        // /typing <user>
+        if (message.rfind("/typing ", 0) == 0) {
+            std::string target = message.substr(8);
+            int target_socket = findClientSocket(target);
+            if (target_socket != -1) {
+                sendToClient(target_socket, "[Typing] " + username + " is typing...");
+            }
+            continue;
+        }
+
+        // -------------------------
+        // SEEN NOTIFICATION
+        // -------------------------
+        if (message.rfind("/seen ", 0) == 0) {
+            std::string target = message.substr(6);
+            int target_socket = findClientSocket(target);
+
+            if (target_socket != -1) {
+                sendToClient(target_socket,
+                    "[Seen] " + username + " has seen your message.");
+            }
+            continue;
+        }
+
+        // -------------------------
+        // PRIVATE MESSAGE
+        // -------------------------
         if (message.rfind("/pm ", 0) == 0) {
             size_t space1 = message.find(' ', 4);
             if (space1 != std::string::npos) {
@@ -77,16 +126,26 @@ void handleClient(int client_socket) {
                 int target_socket = findClientSocket(target);
                 if (target_socket != -1) {
                     sendToClient(target_socket, "[PM from " + username + "] " + encrypted);
+
+                    // Delivery to sender
+                    sendToClient(client_socket,
+                        "[System] Private message delivered.\n");
                 } else {
-                    sendToClient(client_socket, "User not found.\n");
+                    sendToClient(client_socket, "[System] User not found.\n");
                 }
             }
-        } else {
-            // Normal broadcast
-            std::string out = "[" + username + "] " + message;
-            std::cout << out << "\n";
-            broadcastMessage(out, client_socket);
+            continue;
         }
+
+        // -------------------------
+        // NORMAL BROADCAST
+        // -------------------------
+        std::string out = "[" + username + "] " + message;
+        std::cout << out << "\n";
+        broadcastMessage(out, client_socket);
+
+        // Delivery ack
+        sendToClient(client_socket, "[System] Message delivered to others.\n");
     }
 }
 
